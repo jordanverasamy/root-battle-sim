@@ -92,6 +92,58 @@ class BattleSimulator
       avg_final_defenders = (loss_results.sum { |r| r[:final_defenders] }.to_f / losses).round(1)
       puts "Average defenders remaining in losses: #{avg_final_defenders}"
     end
+    
+    results
+  end
+
+  def generate_graph(results)
+    attacker_counts = Hash.new(0)
+    defender_counts = Hash.new(0)
+    
+    results.each do |r|
+      attacker_counts[r[:final_attackers]] += 1
+      defender_counts[r[:final_defenders]] += 1
+    end
+    
+    total = results.length.to_f
+    
+    max_attackers = [@initial_attackers, attacker_counts.keys.max].max
+    max_defenders = [@initial_defenders, defender_counts.keys.max].max
+    
+    File.open("battle_data.dat", "w") do |f|
+      f.puts "# Warriors Attacker_Probability Defender_Probability"
+      (0..[max_attackers, max_defenders].max).each do |count|
+        attacker_prob = attacker_counts[count] / total
+        defender_prob = defender_counts[count] / total
+        f.puts "#{count} #{attacker_prob} #{defender_prob}"
+      end
+    end
+    
+    gnuplot_script = <<~SCRIPT
+      set terminal png size 800,600
+      set output 'battle_distribution.png'
+      set title 'Final Warrior Distribution (#{@initial_attackers}v#{@initial_defenders}, max #{@max_battles} battles, n=#{@sample_size})'
+      set xlabel 'Number of Warriors Remaining'
+      set ylabel 'Probability'
+      set grid
+      set key top right
+      plot 'battle_data.dat' using 1:2 with lines linewidth 2 linecolor rgb 'red' title 'Attackers', \\
+           'battle_data.dat' using 1:3 with lines linewidth 2 linecolor rgb 'blue' title 'Defenders'
+    SCRIPT
+    
+    File.open("battle_plot.gp", "w") { |f| f.puts gnuplot_script }
+    
+    system("gnuplot battle_plot.gp")
+    
+    if File.exist?("battle_distribution.png")
+      puts "\nGraph generated: battle_distribution.png"
+      system("open battle_distribution.png")
+    else
+      puts "\nWarning: Could not generate graph. Make sure gnuplot is installed."
+    end
+    
+    File.delete("battle_data.dat") if File.exist?("battle_data.dat")
+    File.delete("battle_plot.gp") if File.exist?("battle_plot.gp")
   end
 end
 
@@ -113,6 +165,10 @@ OptionParser.new do |opts|
 
   opts.on("--sample-size=N", Integer, "Number of simulations to run") do |n|
     options[:sample_size] = n
+  end
+
+  opts.on("--graph", "Generate probability distribution graph") do
+    options[:graph] = true
   end
 
   opts.on("-h", "--help", "Show this message") do
@@ -137,4 +193,8 @@ simulator = BattleSimulator.new(
   options[:sample_size]
 )
 
-simulator.run
+results = simulator.run
+
+if options[:graph]
+  simulator.generate_graph(results)
+end
